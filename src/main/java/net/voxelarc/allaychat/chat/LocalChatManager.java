@@ -73,7 +73,13 @@ public class LocalChatManager implements ChatManager {
             ChatFormat.Click click = null;
             if (clickSection != null && clickSection.getBoolean("enabled", false)) {
                 String command = clickSection.getString("command");
-                click = new ChatFormat.Click(command);
+                String actionName = clickSection.getString("action", "SUGGEST_COMMAND");
+                ClickEvent.Action<?> action = ClickActions.parse(actionName);
+                if (action == null) {
+                    plugin.getLogger().warning("Unknown click action '" + actionName + "' in format '" + group + "', using SUGGEST_COMMAND.");
+                    action = ClickEvent.Action.SUGGEST_COMMAND;
+                }
+                click = new ChatFormat.Click(action, command);
             }
 
             groupFormatMap.put(group, new ChatFormat(group, format, hover, click));
@@ -173,7 +179,7 @@ public class LocalChatManager implements ChatManager {
         if (format.click() != null) {
             String command = format.click().command();
             command = PlaceholderAPI.setPlaceholders(player, command);
-            component = component.clickEvent(ClickEvent.suggestCommand(command));
+            component = component.clickEvent(ClickActions.create(format.click().action(), command));
         }
 
         return component;
