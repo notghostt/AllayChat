@@ -3,6 +3,7 @@
 > Changes from upstream:
 > - Chat format clicks honour the `action` option again (`SUGGEST_COMMAND`, `RUN_COMMAND`, `OPEN_URL`, `OPEN_FILE`, `COPY_TO_CLIPBOARD`). Upstream's 26.2 update made every click suggest a command.
 > - An invalid `OPEN_URL` value falls back to suggesting the text, instead of breaking chat (Adventure 5 rejects invalid URLs).
+> - Supports [ChatColor](https://github.com/ZelChat/ChatColor) patterns: a player's chosen pattern colors their messages (`chatcolor-patterns` in `format.yml`).
 > - The build workflow uses Java 25 and the project's Gradle 9.8 wrapper. Get the jar from the latest run in the **Actions** tab, or from **Releases** when a `v*` tag is pushed.
 >
 > Licensed under GPL-3.0, like upstream.

@@ -8,6 +8,12 @@ connection:
   join: "<#38ff38>→ %player_name% joined"
   leave: "<#ff3838>← %player_name% left"
 
+# Color chat messages with the pattern each player picked in ChatColor (https://github.com/ZelChat/ChatColor).
+# Only used when ChatColor is installed. Each pattern needs a "kyori" value in ChatColor's patterns.yml,
+# for example: kyori: '<gradient:#FF0000:#00FF00>'
+# Mentions, shown items and colors players type themselves keep their own colors.
+chatcolor-patterns: true
+
 format:
   # If no group was found for the player, this format will be used.
   default:

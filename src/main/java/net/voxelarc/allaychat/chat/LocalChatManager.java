@@ -157,6 +157,9 @@ public class LocalChatManager implements ChatManager {
         if (plugin.getReplacementConfig().getBoolean("shulker.enabled"))
             messageComponent = handleShulker(player, messageContent, messageComponent, plugin.getReplacementConfig().getString("shulker.syntax", "[shulker]"));
 
+        // Last, so mentions and [item]-style replacements are already in place and keep their own colors.
+        messageComponent = applyChatColorPattern(player, messageComponent);
+
         Component component = ChatUtils.format(
                 PlaceholderAPI.setPlaceholders(player, format.format()),
                 Placeholder.component("message", messageComponent),
@@ -460,6 +463,25 @@ public class LocalChatManager implements ChatManager {
         }
 
         return messageComponent;
+    }
+
+    private static final String CHATCOLOR_PATTERN_PLACEHOLDER = "%chatcolor_kyori_pattern%";
+
+    /**
+     * Colors the message with the pattern the player picked in ChatColor (https://github.com/ZelChat/ChatColor),
+     * read through its %chatcolor_kyori_pattern% placeholder (the pattern's "kyori" value in patterns.yml).
+     * Parts of the message that already have a color, such as mentions or items, keep it.
+     */
+    private Component applyChatColorPattern(Player player, Component messageComponent) {
+        if (!plugin.getFormatConfig().getBoolean("chatcolor-patterns", true)) return messageComponent;
+        if (!Bukkit.getPluginManager().isPluginEnabled("ChatColor")) return messageComponent;
+
+        String pattern = PlaceholderAPI.setPlaceholders(player, CHATCOLOR_PATTERN_PLACEHOLDER).trim();
+        // Empty: no pattern picked. Unchanged: the placeholder isn't registered (e.g. a ChatColor without kyori support).
+        if (pattern.isEmpty() || pattern.equals(CHATCOLOR_PATTERN_PLACEHOLDER) || !pattern.startsWith("<"))
+            return messageComponent;
+
+        return ChatUtils.MINI_MESSAGE.deserialize(pattern + "<message>", Placeholder.component("message", messageComponent));
     }
 
     private Component handlePlaceholders(Player player, Component messageComponent) {
