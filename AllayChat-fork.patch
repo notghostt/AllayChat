@@ -1,0 +1,341 @@
+From 1b49258b7f600acafa73eeb54f84bb26c314e378 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:57:50 +0530
+Subject: [PATCH 1/2] Restore click actions for Adventure 5 and fix CI for
+ Paper 26.2
+
+- ChatFormat.Click carries the configured ClickEvent.Action again; format.yml's
+  'action' (SUGGEST_COMMAND, RUN_COMMAND, OPEN_URL, OPEN_FILE, COPY_TO_CLIPBOARD)
+  is honoured instead of every click suggesting a command.
+- Unknown actions log a warning and fall back to SUGGEST_COMMAND.
+- Invalid OPEN_URL values fall back to suggesting the text, since Adventure 5
+  throws on invalid URIs and that would break chat formatting.
+- CI: build with JDK 25 and the committed Gradle 9.8 wrapper (the old workflow
+  regenerated a Gradle 8.8 wrapper on JDK 21); publish a release on v* tags.
+- Version 1.4.1-fork; fork notice in README.
+---
+ .github/workflows/gradle.yml                  | 66 +++++++++----------
+ .../allaychat/api/chat/ChatFormat.java        |  2 +-
+ README.md                                     |  9 +++
+ build.gradle                                  |  4 +-
+ gradlew                                       |  0
+ .../voxelarc/allaychat/chat/ClickActions.java | 51 ++++++++++++++
+ .../allaychat/chat/LocalChatManager.java      | 10 ++-
+ 7 files changed, 104 insertions(+), 38 deletions(-)
+ mode change 100644 => 100755 gradlew
+ create mode 100644 src/main/java/net/voxelarc/allaychat/chat/ClickActions.java
+
+diff --git a/.github/workflows/gradle.yml b/.github/workflows/gradle.yml
+index b054a49..042ecec 100644
+--- a/.github/workflows/gradle.yml
++++ b/.github/workflows/gradle.yml
+@@ -1,44 +1,44 @@
+-name: Java CI with Gradle
++name: Build
+ 
+ on:
+   push:
+-    branches: [ "master", "development" ]
+-  pull_request:
+     branches: [ "master" ]
++    tags: [ "v*" ]
++  pull_request:
++  workflow_dispatch:
+ 
+ jobs:
+   build:
+-
+     runs-on: ubuntu-latest
+     permissions:
+-      contents: read
++      contents: write # only used to publish a release when a v* tag is pushed
+ 
+     steps:
+-    - uses: actions/checkout@v4
+-    - name: Set up JDK 21
+-      uses: actions/setup-java@v4
+-      with:
+-        java-version: '21'
+-        distribution: 'temurin'
+-
+-    # Configure Gradle for optimal use in GitHub Actions, including caching of downloaded dependencies.
+-    # See: https://github.com/gradle/actions/blob/main/setup-gradle/README.md
+-    - name: Setup Gradle
+-      uses: gradle/gradle-build-action@v2 # v3.1.0
+-      with:
+-        gradle-version: '8.8'
+-
+-    - name: Init gradle wrapper
+-      run: gradle wrapper
+-
+-    - name: Change wrapper permissions
+-      run: chmod +x ./gradlew
+-
+-    - name: Build with Gradle wrapper
+-      run: ./gradlew build
+-
+-    - name: Upload a Build Artifact
+-      uses: actions/upload-artifact@v4 #https://github.com/actions/upload-artifact/releases
+-      with:
+-        name: AllayChat
+-        path: build/libs/AllayChat v**.jar
++      - uses: actions/checkout@v4
++
++      - name: Set up JDK 25
++        uses: actions/setup-java@v4
++        with:
++          java-version: '25'
++          distribution: 'temurin'
++
++      # Uses the project's own Gradle wrapper (9.8), with dependency caching.
++      - name: Setup Gradle
++        uses: gradle/actions/setup-gradle@v4
++
++      - name: Build
++        run: |
++          chmod +x ./gradlew
++          ./gradlew build
++
++      - name: Upload jar
++        uses: actions/upload-artifact@v4
++        with:
++          name: AllayChat
++          path: build/libs/AllayChat v*.jar
++
++      - name: Publish release
++        if: startsWith(github.ref, 'refs/tags/v')
++        uses: softprops/action-gh-release@v2
++        with:
++          files: build/libs/AllayChat v*.jar
+diff --git a/API/src/main/java/net/voxelarc/allaychat/api/chat/ChatFormat.java b/API/src/main/java/net/voxelarc/allaychat/api/chat/ChatFormat.java
+index ff369fa..e96efef 100644
+--- a/API/src/main/java/net/voxelarc/allaychat/api/chat/ChatFormat.java
++++ b/API/src/main/java/net/voxelarc/allaychat/api/chat/ChatFormat.java
+@@ -10,7 +10,7 @@ public record ChatFormat(String group, String format, Hover hover, Click click)
+ 
+     }
+ 
+-    public record Click(String command) {
++    public record Click(ClickEvent.Action<?> action, String command) {
+ 
+     }
+ 
+diff --git a/README.md b/README.md
+index 748d8c4..4c0d249 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,12 @@
++> **Fork notice:** This is a community fork of [VireonStudios/AllayChat](https://github.com/VireonStudios/allaychat), kept working on **Paper 26.x** (Adventure 5).
++>
++> Changes from upstream:
++> - Chat format clicks honour the `action` option again (`SUGGEST_COMMAND`, `RUN_COMMAND`, `OPEN_URL`, `OPEN_FILE`, `COPY_TO_CLIPBOARD`). Upstream's 26.2 update made every click suggest a command.
++> - An invalid `OPEN_URL` value falls back to suggesting the text, instead of breaking chat (Adventure 5 rejects invalid URLs).
++> - The build workflow uses Java 25 and the project's Gradle 9.8 wrapper. Get the jar from the latest run in the **Actions** tab, or from **Releases** when a `v*` tag is pushed.
++>
++> Licensed under GPL-3.0, like upstream.
++
+ ## What is AllayChat?
+ 
+ 🔰 AllayChat is a modern & powerful chat plugin for PaperMC and Folia (and their forks).\
+diff --git a/build.gradle b/build.gradle
+index 638cbfa..b83afc3 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -4,14 +4,14 @@ plugins {
+ }
+ 
+ group = 'net.voxelarc'
+-version = '1.4.0'
++version = '1.4.1-fork'
+ 
+ allprojects {
+     apply plugin: 'java'
+     apply plugin: 'com.gradleup.shadow'
+ 
+     group = 'net.voxelarc'
+-    version = '1.4.0'
++    version = '1.4.1-fork'
+ 
+     repositories {
+         mavenLocal()
+diff --git a/gradlew b/gradlew
+old mode 100644
+new mode 100755
+diff --git a/src/main/java/net/voxelarc/allaychat/chat/ClickActions.java b/src/main/java/net/voxelarc/allaychat/chat/ClickActions.java
+new file mode 100644
+index 0000000..445d09b
+--- /dev/null
++++ b/src/main/java/net/voxelarc/allaychat/chat/ClickActions.java
+@@ -0,0 +1,51 @@
++package net.voxelarc.allaychat.chat;
++
++import net.kyori.adventure.text.event.ClickEvent;
++
++import java.util.Locale;
++
++/**
++ * Maps the click actions configured in format.yml to Adventure 5 click events.
++ * <p>
++ * Adventure 5 (Paper 26.x) replaced the ClickEvent.Action enum with typed actions,
++ * so ClickEvent.Action.valueOf(String) and ClickEvent.clickEvent(Action, String) no longer exist.
++ */
++final class ClickActions {
++
++    private ClickActions() {
++    }
++
++    /**
++     * @return the action for a format.yml name such as "RUN_COMMAND", or null if it is not supported
++     */
++    static ClickEvent.Action<?> parse(String name) {
++        if (name == null) return null;
++        return switch (name.trim().toUpperCase(Locale.ROOT)) {
++            case "SUGGEST_COMMAND" -> ClickEvent.Action.SUGGEST_COMMAND;
++            case "RUN_COMMAND" -> ClickEvent.Action.RUN_COMMAND;
++            case "OPEN_URL" -> ClickEvent.Action.OPEN_URL;
++            case "OPEN_FILE" -> ClickEvent.Action.OPEN_FILE;
++            case "COPY_TO_CLIPBOARD" -> ClickEvent.Action.COPY_TO_CLIPBOARD;
++            default -> null;
++        };
++    }
++
++    /**
++     * @return a click event of the given action carrying the given text; unknown actions suggest the text
++     */
++    static ClickEvent<?> create(ClickEvent.Action<?> action, String value) {
++        if (action == ClickEvent.Action.RUN_COMMAND) return ClickEvent.runCommand(value);
++        if (action == ClickEvent.Action.OPEN_URL) {
++            // Adventure 5 rejects values that are not valid URIs; don't let a bad URL break chat formatting.
++            try {
++                return ClickEvent.openUrl(value);
++            } catch (IllegalArgumentException e) {
++                return ClickEvent.suggestCommand(value);
++            }
++        }
++        if (action == ClickEvent.Action.OPEN_FILE) return ClickEvent.openFile(value);
++        if (action == ClickEvent.Action.COPY_TO_CLIPBOARD) return ClickEvent.copyToClipboard(value);
++        return ClickEvent.suggestCommand(value);
++    }
++
++}
+diff --git a/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java b/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java
+index c6d325f..59e4228 100644
+--- a/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java
++++ b/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java
+@@ -73,7 +73,13 @@ public class LocalChatManager implements ChatManager {
+             ChatFormat.Click click = null;
+             if (clickSection != null && clickSection.getBoolean("enabled", false)) {
+                 String command = clickSection.getString("command");
+-                click = new ChatFormat.Click(command);
++                String actionName = clickSection.getString("action", "SUGGEST_COMMAND");
++                ClickEvent.Action<?> action = ClickActions.parse(actionName);
++                if (action == null) {
++                    plugin.getLogger().warning("Unknown click action '" + actionName + "' in format '" + group + "', using SUGGEST_COMMAND.");
++                    action = ClickEvent.Action.SUGGEST_COMMAND;
++                }
++                click = new ChatFormat.Click(action, command);
+             }
+ 
+             groupFormatMap.put(group, new ChatFormat(group, format, hover, click));
+@@ -173,7 +179,7 @@ public class LocalChatManager implements ChatManager {
+         if (format.click() != null) {
+             String command = format.click().command();
+             command = PlaceholderAPI.setPlaceholders(player, command);
+-            component = component.clickEvent(ClickEvent.suggestCommand(command));
++            component = component.clickEvent(ClickActions.create(format.click().action(), command));
+         }
+ 
+         return component;
+-- 
+2.43.0
+
+
+From 6946541c0f17dbead9df0e9b655241554010217f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 16:00:09 +0530
+Subject: [PATCH 2/2] Support ChatColor (ZelChat) patterns
+
+Chat messages are colored with the pattern the player picked in ChatColor,
+read from its %chatcolor_kyori_pattern% PlaceholderAPI placeholder and applied
+as a MiniMessage tag around the message, after mentions and item/inventory
+replacements so those keep their own colors. Skipped when ChatColor isn't
+installed, the player has no pattern, or 'chatcolor-patterns: false' is set
+in format.yml.
+---
+ README.md                                     |  1 +
+ .../allaychat/chat/LocalChatManager.java      | 22 +++++++++++++++++++
+ src/main/resources/format.yml                 |  6 +++++
+ 3 files changed, 29 insertions(+)
+
+diff --git a/README.md b/README.md
+index 4c0d249..1e6731f 100644
+--- a/README.md
++++ b/README.md
+@@ -3,6 +3,7 @@
+ > Changes from upstream:
+ > - Chat format clicks honour the `action` option again (`SUGGEST_COMMAND`, `RUN_COMMAND`, `OPEN_URL`, `OPEN_FILE`, `COPY_TO_CLIPBOARD`). Upstream's 26.2 update made every click suggest a command.
+ > - An invalid `OPEN_URL` value falls back to suggesting the text, instead of breaking chat (Adventure 5 rejects invalid URLs).
++> - Supports [ChatColor](https://github.com/ZelChat/ChatColor) patterns: a player's chosen pattern colors their messages (`chatcolor-patterns` in `format.yml`).
+ > - The build workflow uses Java 25 and the project's Gradle 9.8 wrapper. Get the jar from the latest run in the **Actions** tab, or from **Releases** when a `v*` tag is pushed.
+ >
+ > Licensed under GPL-3.0, like upstream.
+diff --git a/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java b/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java
+index 59e4228..74c4109 100644
+--- a/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java
++++ b/src/main/java/net/voxelarc/allaychat/chat/LocalChatManager.java
+@@ -157,6 +157,9 @@ public class LocalChatManager implements ChatManager {
+         if (plugin.getReplacementConfig().getBoolean("shulker.enabled"))
+             messageComponent = handleShulker(player, messageContent, messageComponent, plugin.getReplacementConfig().getString("shulker.syntax", "[shulker]"));
+ 
++        // Last, so mentions and [item]-style replacements are already in place and keep their own colors.
++        messageComponent = applyChatColorPattern(player, messageComponent);
++
+         Component component = ChatUtils.format(
+                 PlaceholderAPI.setPlaceholders(player, format.format()),
+                 Placeholder.component("message", messageComponent),
+@@ -462,6 +465,25 @@ public class LocalChatManager implements ChatManager {
+         return messageComponent;
+     }
+ 
++    private static final String CHATCOLOR_PATTERN_PLACEHOLDER = "%chatcolor_kyori_pattern%";
++
++    /**
++     * Colors the message with the pattern the player picked in ChatColor (https://github.com/ZelChat/ChatColor),
++     * read through its %chatcolor_kyori_pattern% placeholder (the pattern's "kyori" value in patterns.yml).
++     * Parts of the message that already have a color, such as mentions or items, keep it.
++     */
++    private Component applyChatColorPattern(Player player, Component messageComponent) {
++        if (!plugin.getFormatConfig().getBoolean("chatcolor-patterns", true)) return messageComponent;
++        if (!Bukkit.getPluginManager().isPluginEnabled("ChatColor")) return messageComponent;
++
++        String pattern = PlaceholderAPI.setPlaceholders(player, CHATCOLOR_PATTERN_PLACEHOLDER).trim();
++        // Empty: no pattern picked. Unchanged: the placeholder isn't registered (e.g. a ChatColor without kyori support).
++        if (pattern.isEmpty() || pattern.equals(CHATCOLOR_PATTERN_PLACEHOLDER) || !pattern.startsWith("<"))
++            return messageComponent;
++
++        return ChatUtils.MINI_MESSAGE.deserialize(pattern + "<message>", Placeholder.component("message", messageComponent));
++    }
++
+     private Component handlePlaceholders(Player player, Component messageComponent) {
+         for (Map.Entry<String, Component> entry : this.placeholders.entrySet()) {
+             messageComponent = messageComponent.replaceText(TextReplacementConfig.builder()
+diff --git a/src/main/resources/format.yml b/src/main/resources/format.yml
+index f5ea123..a13cf39 100644
+--- a/src/main/resources/format.yml
++++ b/src/main/resources/format.yml
+@@ -8,6 +8,12 @@ connection:
+   join: "<#38ff38>→ %player_name% joined"
+   leave: "<#ff3838>← %player_name% left"
+ 
++# Color chat messages with the pattern each player picked in ChatColor (https://github.com/ZelChat/ChatColor).
++# Only used when ChatColor is installed. Each pattern needs a "kyori" value in ChatColor's patterns.yml,
++# for example: kyori: '<gradient:#FF0000:#00FF00>'
++# Mentions, shown items and colors players type themselves keep their own colors.
++chatcolor-patterns: true
++
+ format:
+   # If no group was found for the player, this format will be used.
+   default:
+-- 
+2.43.0
+
